@@ -39,6 +39,8 @@ import type {
   StreamMergeResult,
   StreamPushResult,
   StreamPushStatus,
+  StreamUnpushed,
+  ProjectFetchResult,
   TaskForkResult,
   TaskLandingResult,
   TaskWorktreeResult,
@@ -67,6 +69,7 @@ import type { PromptQueueRunResult } from '../shared/prompt-queue'
 import type { ScheduleRunResult, ScheduleUpdateRequest } from '../shared/schedules'
 import type { TokenUsageReport } from '../shared/token-usage'
 import type { ProjectPrs } from '../shared/stream-pr'
+import type { PlanStepEdit, PlanStepRequest, PlanStepResult } from '../shared/task-plan'
 import type { PlanAccount } from '../shared/plan-limits'
 import type { TaskUsageSnapshot } from '../shared/task-usage'
 import type { ChatEvent, ChatImage, ChatItem, ChatLoginMethod, ChatModelOption, ChatPromptResponse, ChatSideAnswer, ChatSnapshot } from '../shared/claude-chat'
@@ -447,7 +450,7 @@ const api = {
     ipcRenderer.on('stream-run-state', handler)
     return () => ipcRenderer.removeListener('stream-run-state', handler)
   },
-  /** A stream was pushed (from any window or the phone): its unpushed count changed. */
+  /** A stream was pushed (from any window or the phone) or its remote fetched: its unpushed count may have changed. */
   onStreamPushed: (callback: (projectId: string, streamId: string) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, projectId: string, streamId: string) => callback(projectId, streamId)
     ipcRenderer.on('stream-pushed', handler)
@@ -707,6 +710,14 @@ const api = {
   /** Start a draft task (`Task.draft`) with `prompt`, the draft's as the user edited it (main's `startDraftTask`). */
   taskDraftStart: (projectId: string, taskId: string, prompt: string): Promise<{ ok: true } | { ok: false; error: string }> =>
     ipcRenderer.invoke('task-draft-start', projectId, taskId, prompt),
+  /** The Plan card: queue a new Autopilot task after others, change one still queued (main's `addPlanStep`, `editPlanStep`). */
+  planStepAdd: (projectId: string, req: PlanStepRequest): Promise<PlanStepResult> =>
+    ipcRenderer.invoke('plan-step-add', projectId, req),
+  planStepEdit: (projectId: string, taskId: string, edit: PlanStepEdit): Promise<PlanStepResult> =>
+    ipcRenderer.invoke('plan-step-edit', projectId, taskId, edit),
+  /** A run stopped with review findings left: fix them and review it again. */
+  taskReviewAgain: (projectId: string, taskId: string): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('task-review-again', projectId, taskId),
   taskLand: (projectId: string, taskId: string, options?: { keepWorktree?: boolean }): Promise<TaskLandingResult> =>
     ipcRenderer.invoke('task-land', projectId, taskId, options),
   taskLandingRetry: (projectId: string, taskId: string): Promise<TaskLandingResult> =>
@@ -762,6 +773,12 @@ const api = {
   /** Unpushed commits of the stream's branch (as last fetched); null when it can't tell. */
   streamPushStatus: (projectId: string, streamId: string): Promise<StreamPushStatus | null> =>
     ipcRenderer.invoke('stream-push-status', projectId, streamId),
+  /** The same, with the commits a push would send. */
+  streamUnpushed: (projectId: string, streamId: string): Promise<StreamUnpushed | null> =>
+    ipcRenderer.invoke('stream-unpushed', projectId, streamId),
+  /** Fetch the project's remotes, at most every few minutes unless `force`d; never prompts, moves no branch. */
+  projectFetchRemotes: (projectId: string, force: boolean): Promise<ProjectFetchResult> =>
+    ipcRenderer.invoke('project-fetch-remotes', projectId, force),
   onTaskLandingState: (callback: (taskId: string, landing: TaskLanding | null) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, taskId: string, landing: TaskLanding | null) => callback(taskId, landing)
     ipcRenderer.on('task-landing-state', handler)

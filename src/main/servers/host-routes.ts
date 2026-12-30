@@ -227,6 +227,10 @@ export const HOST_ROUTES: Readonly<Record<string, HostRoute>> = {
   'task-land': project0,
   'task-fork': project0,
   'task-draft-start': project0,
+  // the Plan card (ipc/task-plan.ts)
+  'plan-step-add': project0,
+  'plan-step-edit': project0,
+  'task-review-again': project0,
   'task-landing-retry': project0,
   'task-landing-set-aside': project0,
   'task-landing-abort': project0,
@@ -239,6 +243,8 @@ export const HOST_ROUTES: Readonly<Record<string, HostRoute>> = {
   'stream-merge-unblock': project0,
   'stream-push': project0,
   'stream-push-status': project0,
+  'stream-unpushed': project0,
+  'project-fetch-remotes': project0,
   // streams' PRs and CI (ipc/stream-prs.ts): a server asks GitHub with its own gh login
   'stream-prs-get': project0,
   'stream-prs-refresh': project0,

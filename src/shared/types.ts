@@ -1,5 +1,6 @@
 import { DEFAULT_MOBILE_CONFIG, type MobileConfig } from './mobile'
 import type { OutputStyle } from './output-style'
+import type { Reviewer, ReviewSettings } from './review'
 import type { TaskPrAlert } from './stream-pr'
 
 export type TabType = 'terminal' | 'browser' | 'claude' | 'claude-chat' | 'codex' | 'codex-chat' | 'pi' | 'pi-chat' | 'gemini' | 'gemini-chat' | 'diff' | 'editor' | 'notebook' | 'note'
@@ -247,6 +248,28 @@ export interface StreamPushStatus {
   behind: number
 }
 
+/** A commit on a stream's branch that its remote doesn't have. */
+export interface UnpushedCommit {
+  hash: string
+  subject: string
+  author: string
+  isoDate: string
+}
+
+/** Where a stream's branch stands, with the commits a push would send. */
+export interface StreamUnpushed extends StreamPushStatus {
+  /** Newest first, at most `UNPUSHED_LIMIT`; `ahead` counts them all. */
+  commits: UnpushedCommit[]
+}
+
+/** Asking a project's remotes what they have (`fetchProjectRemotes`). */
+export interface ProjectFetchResult {
+  /** When the remotes last answered; null when they haven't since DevTool started. */
+  at: number | null
+  /** Why the last try failed (offline, not logged in). */
+  error?: string
+}
+
 /** Pushing a stream's branch (`stream-push.ts`). Never forced. */
 export type StreamPushResult =
   | { status: 'pushed'; branch: string; remote: string; upstream: string; commits: number }
@@ -324,6 +347,13 @@ export interface Task {
    */
   queued?: TaskQueuedStart
   /**
+   * The tasks it starts after (`shared/task-plan.ts`): while it is queued it
+   * waits until each has landed. Kept once it started, so a plan stays readable.
+   */
+  after?: TaskAfter[]
+  /** Closed by dropping its work or keeping it on its branch: nothing landed, so tasks after it don't start. */
+  closedUnlanded?: true
+  /**
    * A draft another task's agent proposed (MCP `start_task` with `draft`): its
    * first prompt, written but not sent. It waits in the Inbox's Drafts group
    * until the user opens it, edits the prompt if needed and starts it
@@ -375,10 +405,23 @@ export interface TaskDraft {
   model?: string
   /** Start it on Autopilot (asked for, and allowed by `mode`). */
   autopilot?: true
-  /** Autopilot's Codex review before landing. */
+  /** Older data: a Codex review before landing. `reviewers` replaces it. */
   review?: true
+  /** Autopilot's reviewers before landing, and how many reviews (`shared/review.ts`). */
+  reviewers?: Reviewer[]
+  reviewRounds?: number
   /** When it was proposed. */
   at: number
+}
+
+/** A task another one starts after (`Task.after`), as it was named then. */
+export interface TaskAfter {
+  taskId: string
+  name: string
+  /** Landings it already had when the link was made: only a later one counts. */
+  landedBefore?: number
+  /** As main last saw it (`markAfters`): absent while it is still at it. */
+  state?: 'landed' | 'closed' | 'removed'
 }
 
 /** A queued task's first prompt, held until its folder is free (see `Task.queued`). */
@@ -399,8 +442,8 @@ export interface TaskQueuedStart {
 /**
  * Where an Autopilot task is (main's `AutopilotRunner` moves it on):
  *  - `working`: Claude's first turn, in auto mode.
- *  - `reviewing`: headless Codex reviews the task's diff (`review` only).
- *  - `fixing`: Claude works on Codex's findings; another review follows.
+ *  - `reviewing`: a headless agent (`reviewer`) reviews the task's diff.
+ *  - `fixing`: the task's agent works on its findings; another review follows.
  *  - `judging`: a loop's judge task scores the round (`loop` only).
  *  - `landing`: landing like ✓ Done (a conflict goes to the agent first). The
  *    archived task keeps this phase: that is the Done tab's "autopilot" mark.
@@ -411,10 +454,18 @@ export interface TaskAutopilot {
   phase: 'working' | 'reviewing' | 'fixing' | 'judging' | 'landing' | 'stopped'
   /** A scored improvement loop instead of one Codex review (`shared/loop.ts`). */
   loop?: TaskLoop
-  /** "+ Codex review": one review of the diff, its findings sent back to Claude once. */
+  /** Reviewed by Codex alone (older data, the phone). `reviewers` replaces it. */
   review?: boolean
-  /** Codex reviews run so far. */
+  /** Who reviews the diff before it lands, in order (`shared/review.ts`). */
+  reviewers?: Reviewer[]
+  /** Reviews before it is handed back with findings left. */
+  reviewRounds?: number
+  /** `reviewing`: the one at it now. `fixing`: whose findings. */
+  reviewer?: Reviewer
+  /** Reviews run so far (one goes through the reviewers until the first that finds something). */
   reviews?: number
+  /** `stopped` with the reviews used up: the findings left, whole. */
+  findings?: string
   /** A task with no worktree of its own: the commit its folder was on when Autopilot first saw it (what it diffs against). */
   base?: string
   /** `stopped`: one line on why ("No files changed", "Codex still has findings: …"). */
@@ -834,6 +885,8 @@ export interface Project {
   promptQueue?: QueuedPrompt[]
   /** Prompts run again and again, each run a new task (`shared/schedules.ts`). */
   schedules?: Schedule[]
+  /** Who reviews its tasks before Autopilot lands them (Project settings); absent: an agent that didn't write the code. */
+  review?: ReviewSettings
 }
 
 export type ScheduleUnit = 'hour' | 'day' | 'week'
@@ -1340,6 +1393,19 @@ export interface GitBranchGraph {
   head: string | null
   /** More commits than were asked for. */
   more: boolean
+  /** Of `commits`, those no remote has (as last fetched). Left out for a repo with no remote. */
+  unpushed?: string[]
+  /** Where each branch's remote copy stands; a branch never pushed has none. */
+  remotes?: Record<string, GitRemoteTip>
+}
+
+export interface GitRemoteTip {
+  /** `origin/master`. */
+  ref: string
+  /** The remote branch's own tip, as last fetched. */
+  tip: string
+  /** The newest commit both have: everything up to it is pushed. Null when they share none. */
+  pushed: string | null
 }
 
 export interface GitOperationResult {
